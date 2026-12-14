@@ -1,0 +1,100 @@
+﻿サーバー運用入門　6時間の実習（休憩込み）
+
+自分のPCの練習フォルダーだけで行います。管理者権限は不要です。
+実際の職場では操作可能な範囲、対象、作業手順、承認の要否を確認してください。
+コマンドはWindowsのPowerShellで1行ずつ実行します。各時間の最後に休憩を入れてください。
+
+■ 0:00〜0:45　起動と確認
+start.cmd をダブルクリック。黒い画面はそのままにします。
+ブラウザで http://127.0.0.1:8765/ を開き、何度か更新します。
+127.0.0.1 は自分のPC、8765 は通信の受付番号（ポート）、最後の / は要求するパスです。
+エクスプローラーで start.cmd のあるフォルダーを開き、アドレス欄に powershell と入力して Enter。
+以下はすべてこの別窓で実行します。
+
+Get-Location
+Get-ChildItem
+Get-Content .\mode.txt
+Get-Content .\access.log -Tail 10
+
+どこにいるか、どのファイルがあるか、設定は何か、直近に何が起きたかを順番に確認。
+ブラウザが勝手に /favicon.ico を要求して404が出る場合があります。パスを見分けましょう。
+
+■ 0:45〜1:45　通信を受け付けているプロセスを探す
+hostname
+whoami
+Get-Date
+Get-PSDrive -PSProvider FileSystem
+Test-NetConnection 127.0.0.1 -Port 8765
+netstat -ano | Select-String ':8765\s+.*LISTENING'
+
+LISTENING は接続待ち。行の右端の番号がプロセスID（PID）です。
+次の1234をその数字に置き換え、起動画面のPIDとも比較します。
+
+Get-Process -Id 1234
+
+起動画面で Ctrl+C を押して停止。必要ならバッチ終了の質問に Y と回答。
+同じ通信確認とブラウザの更新をもう一度行い、停止前後の違いを記録します。
+start.cmd で再起動し、新しいPIDを確認。起動時に10048と出たら二重起動の可能性があります。
+知らないプロセスは停止せず、すでに自分が起動していないか確認してください。
+
+■ 1:45〜2:45　HTTPとログ
+curl.exe -i http://127.0.0.1:8765/
+curl.exe -i http://127.0.0.1:8765/missing
+curl.exe -i http://127.0.0.1:8765/health
+Get-Content .\access.log -Tail 5 -Wait
+
+ブラウザで各URLを開き、時刻、パス、ステータスを照合。PowerShell側で Ctrl+C を押してログ監視を終了。
+200は成功、404は要求したページが見つからない状態。停止中の接続失敗とはどう違うでしょうか。
+
+Select-String -Path .\access.log -Pattern 'status=404'
+
+■ 2:45〜4:00　障害を再現する
+設定をバックアップしてから練習用の障害を起こします。最初に normal であることを確認。
+Get-Content .\mode.txt
+Copy-Item .\mode.txt .\mode.before -ErrorAction Stop
+Set-Content .\mode.txt maintenance -Encoding ascii
+
+トップページを更新。「ページが見られない」と連絡が来たつもりで次を確認します。
+① ポートは接続可能か　② / と /health はそれぞれ何を返すか　③ ログに何が残ったか
+上で使ったコマンドを自分で選びましょう。
+
+Select-String -Path .\access.log -Pattern 'ERROR' | Select-Object -Last 5
+Compare-Object (Get-Content .\mode.before) (Get-Content .\mode.txt)
+
+この教材では /health はプロセスが応答できるかだけを確認します。
+トップページが503でも /health は200になります。どの確認だけでは障害を見逃すでしょうか。
+
+■ 4:00〜5:00　復旧と再確認
+Get-Content .\mode.before
+バックアップが normal と確認できたら、次を実行します。
+Copy-Item .\mode.before .\mode.txt -Force
+curl.exe -i http://127.0.0.1:8765/
+Get-Content .\access.log -Tail 5
+
+このサーバーはリクエストごとに設定を読み直します。再起動は不要です。
+復旧後も古いERRORは残ります。最新の時刻とパスを確認してください。
+もう一度、設定変更、調査、復旧を手順を見ずに試します。バックアップは既存のものを使います。
+
+■ 5:00〜6:00　切り分けと引き継ぎ
+接続失敗、404、503をもう一度再現し、違いを自分の言葉で説明します。
+答え合わせ
+・停止中はこのポートで接続を受け付けず、HTTP応答も新しいアクセスログもない。
+・404はサーバーに届いたが指定したパスがない。正しいURLで確認する。
+・今回の503は設定が原因。一般に503だけでは原因は特定できない。
+
+報告例（時刻は実測値に置き換える）
+「14時10分、トップページで503を確認。/health は200でした。
+ログと設定差分からメンテナンス設定が原因と判明し、元の設定に戻しました。
+14時15分、トップページの200応答と画面表示を確認しました。ほかのページへの影響は未確認です。」
+
+最後に mode.txt が normal であることを確認し、起動画面で Ctrl+C を押して終了。
+
+明日Linuxだった場合の読み替え（今日は実行不要）
+現在地　pwd
+一覧　ls -la
+設定表示　cat ファイル名
+ログ末尾　tail -n 20 ファイル名
+ログ監視　tail -f ファイル名
+検索　grep ERROR ファイル名
+空き容量　df -h
+待受ポート　ss -lnt

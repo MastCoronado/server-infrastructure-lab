@@ -1,0 +1,4 @@
+*.log
+*.before
+__pycache__/
+.env
